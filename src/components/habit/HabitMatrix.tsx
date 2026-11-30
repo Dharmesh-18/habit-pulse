@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Calendar,
   Snowflake,
+  PawPrint,
 } from "lucide-react";
 import { cn, getDaysInMonth } from "../../lib/utils";
 import { getCategoryMeta } from "../../lib/categories";
@@ -23,6 +24,12 @@ import { parseConvexError } from "../../lib/errorUtils";
 import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { CompanionPetRenderer } from "../pets/CompanionPetRenderer";
+import {
+  computePetMood,
+  getPetEvolutionStage,
+  getPetSpeciesMeta,
+} from "../../lib/pets";
 
 export interface HabitItem {
   _id: string;
@@ -31,10 +38,16 @@ export interface HabitItem {
   title: string;
   category: string;
   reminderTime?: string;
+  longestStreak?: number;
   version: number;
   customImageStorageId?: Id<"_storage">;
   logs: Record<string, boolean>;
   frozenDates?: Record<string, boolean>;
+  attachedPet?: {
+    _id: string;
+    speciesId: string;
+    nickname?: string;
+  } | null;
 }
 
 interface HabitMatrixProps {
@@ -46,6 +59,7 @@ interface HabitMatrixProps {
     yesterdayDate: string,
     dayBeforeYesterdayDate: string,
   ) => void;
+  onOpenPetModal: (habit: HabitItem) => void;
   onUpdate: (
     habitId: string,
     title: string,
@@ -84,6 +98,7 @@ export const HabitMatrix: React.FC<HabitMatrixProps> = ({
   habits,
   onToggleDate,
   onFreezeDate,
+  onOpenPetModal,
   onUpdate,
   onDelete,
 }) => {
@@ -94,17 +109,20 @@ export const HabitMatrix: React.FC<HabitMatrixProps> = ({
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
 
-  // Compute yesterday & day-before-yesterday keys for Streak Freeze detection
-  const { yesterdayDateStr, dayBeforeYesterdayDateStr } = useMemo(() => {
-    const yest = new Date();
-    yest.setDate(yest.getDate() - 1);
-    const dayBefore = new Date();
-    dayBefore.setDate(dayBefore.getDate() - 2);
-    return {
-      yesterdayDateStr: formatLocalDateKey(yest),
-      dayBeforeYesterdayDateStr: formatLocalDateKey(dayBefore),
-    };
-  }, []);
+  // Compute today, yesterday & day-before-yesterday keys
+  const { todayDateStr, yesterdayDateStr, dayBeforeYesterdayDateStr } =
+    useMemo(() => {
+      const today = new Date();
+      const yest = new Date();
+      yest.setDate(yest.getDate() - 1);
+      const dayBefore = new Date();
+      dayBefore.setDate(dayBefore.getDate() - 2);
+      return {
+        todayDateStr: formatLocalDateKey(today),
+        yesterdayDateStr: formatLocalDateKey(yest),
+        dayBeforeYesterdayDateStr: formatLocalDateKey(dayBefore),
+      };
+    }, []);
 
   const [editingHabit, setEditingHabit] = useState<HabitItem | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -221,7 +239,7 @@ export const HabitMatrix: React.FC<HabitMatrixProps> = ({
                 {monthYearLabel}
               </h2>
               <p className="text-[11px] text-neu-muted truncate">
-                Tap today&apos;s cell to log • Tap ❄️ to freeze missed yesterday
+                Tap today&apos;s cell to log • Tap 🐾 to bond a companion pet
               </p>
             </div>
           </div>
@@ -257,7 +275,7 @@ export const HabitMatrix: React.FC<HabitMatrixProps> = ({
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-black/5">
-                <th className="sticky left-0 z-20 bg-neu-bg px-3 sm:px-5 py-2.5 sm:py-3 w-[138px] min-w-[138px] max-w-[138px] sm:w-[235px] sm:min-w-[235px] sm:max-w-[235px] text-[11px] sm:text-xs font-bold uppercase tracking-wider text-neu-muted shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)]">
+                <th className="sticky left-0 z-20 bg-neu-bg px-3 sm:px-5 py-2.5 sm:py-3 w-[162px] min-w-[162px] max-w-[162px] sm:w-[255px] sm:min-w-[255px] sm:max-w-[255px] text-[11px] sm:text-xs font-bold uppercase tracking-wider text-neu-muted shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)]">
                   Habit
                 </th>
 
@@ -297,13 +315,24 @@ export const HabitMatrix: React.FC<HabitMatrixProps> = ({
                 const hadActiveStreakBeforeYesterday =
                   habit.logs[dayBeforeYesterdayDateStr] === true;
 
+                const petLongest = habit.longestStreak ?? 0;
+                const petMood = computePetMood(
+                  habit.logs,
+                  todayDateStr,
+                  yesterdayDateStr,
+                );
+                const petStage = getPetEvolutionStage(petLongest).current;
+                const petSpecies = habit.attachedPet
+                  ? getPetSpeciesMeta(habit.attachedPet.speciesId)
+                  : null;
+
                 return (
                   <tr
                     key={habit._id}
                     className="group hover:bg-black/[0.015] transition-colors"
                   >
                     {/* Sticky Habit Info Cell */}
-                    <td className="sticky left-0 z-10 bg-neu-bg px-2.5 sm:px-5 py-2.5 sm:py-3 w-[154px] min-w-[154px] max-w-[154px] sm:w-[235px] sm:min-w-[235px] sm:max-w-[235px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)]">
+                    <td className="sticky left-0 z-10 bg-neu-bg px-2.5 sm:px-5 py-2.5 sm:py-3 w-[162px] min-w-[162px] max-w-[162px] sm:w-[255px] sm:min-w-[255px] sm:max-w-[255px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)]">
                       <div className="flex items-start sm:items-center justify-between gap-2">
                         <div className="flex items-start sm:items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
                           <div
@@ -338,12 +367,37 @@ export const HabitMatrix: React.FC<HabitMatrixProps> = ({
                                   {habit.reminderTime}
                                 </span>
                               )}
-                              <span className="hidden sm:inline font-mono opacity-75">
-                                v{habit.version}
-                              </span>
+                              {habit.attachedPet && petSpecies && (
+                                <span className="text-[10px] font-bold text-neu-accent truncate">
+                                  Lv.{petStage.level}
+                                </span>
+                              )}
                             </div>
 
+                            {/* Mobile Action Row */}
                             <div className="flex sm:hidden items-center gap-1.5 mt-1.5">
+                              <button
+                                type="button"
+                                title={
+                                  habit.attachedPet && petSpecies
+                                    ? `${habit.attachedPet.nickname || petSpecies.name} (Lv.${petStage.level} ${petStage.rankTitle}) • Tap to manage`
+                                    : "Bond a Companion Pet"
+                                }
+                                onClick={() => onOpenPetModal(habit)}
+                                className="p-1 rounded-md bg-neu-bg shadow-neu-flat-sm active:shadow-neu-pressed text-neu-accent flex items-center justify-center"
+                              >
+                                {habit.attachedPet ? (
+                                  <CompanionPetRenderer
+                                    speciesId={habit.attachedPet.speciesId}
+                                    longestStreak={petLongest}
+                                    mood={petMood}
+                                    size="mini"
+                                    className="!w-5 !h-5"
+                                  />
+                                ) : (
+                                  <PawPrint className="w-2.5 h-2.5" />
+                                )}
+                              </button>
                               <button
                                 type="button"
                                 title="Edit Habit"
@@ -364,23 +418,53 @@ export const HabitMatrix: React.FC<HabitMatrixProps> = ({
                           </div>
                         </div>
 
-                        <div className="hidden sm:flex items-center gap-1 shrink-0 opacity-75 group-hover:opacity-100 transition-opacity">
+                        {/* Desktop Companion Pet + Edit/Delete Controls */}
+                        <div className="hidden sm:flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            title="Edit Habit"
-                            onClick={() => openEditModal(habit)}
-                            className="p-1.5 rounded-lg bg-neu-bg shadow-neu-flat-sm active:shadow-neu-pressed text-neu-muted hover:text-neu-accent transition-all"
+                            onClick={() => onOpenPetModal(habit)}
+                            title={
+                              habit.attachedPet && petSpecies
+                                ? `${habit.attachedPet.nickname || petSpecies.name} • Lv.${petStage.level} ${petStage.rankTitle} (${petMood}) — Click to switch/unbond`
+                                : "Bond a Companion Pet to this habit"
+                            }
+                            className={cn(
+                              "rounded-xl bg-neu-bg transition-all flex items-center justify-center cursor-pointer",
+                              habit.attachedPet
+                                ? "p-0.5 shadow-neu-flat-sm hover:scale-105"
+                                : "p-1.5 shadow-neu-flat-sm active:shadow-neu-pressed text-neu-muted hover:text-neu-accent opacity-75 group-hover:opacity-100",
+                            )}
                           >
-                            <Edit2 className="w-3 h-3" />
+                            {habit.attachedPet ? (
+                              <CompanionPetRenderer
+                                speciesId={habit.attachedPet.speciesId}
+                                longestStreak={petLongest}
+                                mood={petMood}
+                                size="mini"
+                              />
+                            ) : (
+                              <PawPrint className="w-3.5 h-3.5" />
+                            )}
                           </button>
-                          <button
-                            type="button"
-                            title="Delete Habit"
-                            onClick={() => setDeletingHabit(habit)}
-                            className="p-1.5 rounded-lg bg-neu-bg shadow-neu-flat-sm active:shadow-neu-pressed text-neu-muted hover:text-neu-danger transition-all"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
+
+                          <div className="flex items-center gap-1 opacity-75 group-hover:opacity-100 transition-opacity">
+                            <button
+                              type="button"
+                              title="Edit Habit"
+                              onClick={() => openEditModal(habit)}
+                              className="p-1.5 rounded-lg bg-neu-bg shadow-neu-flat-sm active:shadow-neu-pressed text-neu-muted hover:text-neu-accent transition-all"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Delete Habit"
+                              onClick={() => setDeletingHabit(habit)}
+                              className="p-1.5 rounded-lg bg-neu-bg shadow-neu-flat-sm active:shadow-neu-pressed text-neu-muted hover:text-neu-danger transition-all"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </td>

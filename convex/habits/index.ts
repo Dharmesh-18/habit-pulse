@@ -4,7 +4,13 @@ import { v, ConvexError } from "convex/values";
 import { authenticate } from "../common/auth";
 import { assertRateLimit } from "../common/rateLimiter";
 import { internal } from "../_generated/api";
-import { calculateStreakStats, unlockEligibleMilestones } from "../achievements/helpers";
+import {
+  calculateStreakStats,
+  unlockEligibleMilestones,
+} from "../achievements/helpers";
+
+import { grantMysteryChest } from "../chests/index";
+import { getChestTierForMilestone } from "../../src/lib/chests";
 
 import {
   HABIT_COMPLETION_COINS,
@@ -36,7 +42,7 @@ export const listWithLogs = query({
     // Group logs by habitId
     const logsByHabit = new Map<string, Record<string, boolean>>();
     const frozenByHabit = new Map<string, Record<string, boolean>>();
-    
+
     for (const log of allUserLogs) {
       if (habitIds.has(log.habitId)) {
         const idStr = log.habitId;
@@ -54,11 +60,33 @@ export const listWithLogs = query({
       }
     }
 
-    return habits.map((habit) => ({
-      ...habit,
-      logs: logsByHabit.get(habit._id) ?? {},
-      frozenDates: frozenByHabit.get(habit._id) ?? {},
-    }));
+    const userPets = await ctx.db
+      .query("userPets")
+      .withIndex("by_user", (q) => q.eq("userId", user.userId))
+      .collect();
+
+    const petByHabitId = new Map<string, (typeof userPets)[number]>();
+    for (const pet of userPets) {
+      if (pet.attachedHabitId) {
+        petByHabitId.set(pet.attachedHabitId, pet);
+      }
+    }
+
+    return habits.map((habit) => {
+      const bondedPet = petByHabitId.get(habit._id);
+      return {
+        ...habit,
+        logs: logsByHabit.get(habit._id) ?? {},
+        frozenDates: frozenByHabit.get(habit._id) ?? {},
+        attachedPet: bondedPet
+          ? {
+              _id: bondedPet._id,
+              speciesId: bondedPet.speciesId,
+              nickname: bondedPet.nickname,
+            }
+          : null,
+      };
+    });
   },
 });
 
@@ -279,6 +307,7 @@ export const toggleToday = mutation({
         longestStreak: habit.longestStreak ?? 0,
         newlyUnlockedMilestones: [] as number[],
         firstTimeUserMilestones: [] as number[],
+        evolvedPet: null,
       };
     }
 
@@ -334,6 +363,23 @@ export const toggleToday = mutation({
       streakToCheck: currentStreak,
     });
 
+    let grantedChestTier: string | null = null;
+    if (newlyUnlockedMilestones.length > 0) {
+      const highestM =
+        newlyUnlockedMilestones[newlyUnlockedMilestones.length - 1];
+      const tier = getChestTierForMilestone(highestM);
+      const chestRes = await grantMysteryChest(ctx, {
+        userId: user.userId,
+        tier,
+        sourceType: "milestone",
+        sourceRefId: `milestone:${habit._id}:${highestM}`,
+        sourceLabel: `${highestM}-Day Streak: ${habit.title}`,
+      });
+      if (chestRes.granted) {
+        grantedChestTier = chestRes.tier;
+      }
+    }
+
     // Filter only brand-new global milestones (for account-wide theme unlocks)
     const firstTimeUserMilestones = newlyUnlockedMilestones.filter(
       (m) => !previouslyReachedMilestones.has(m),
@@ -348,6 +394,30 @@ export const toggleToday = mutation({
       xpToAdd: HABIT_COMPLETION_XP,
     });
 
+    // Check if this habit has an attached pet & a new milestone triggered evolution
+    const attachedPet = await ctx.db
+      .query("userPets")
+      .withIndex("by_habit", (q) => q.eq("attachedHabitId", habit._id))
+      .first();
+
+    const highestNewMilestone =
+      newlyUnlockedMilestones.length > 0
+        ? newlyUnlockedMilestones[newlyUnlockedMilestones.length - 1]
+        : null;
+
+    const evolvedPet =
+      attachedPet && highestNewMilestone !== null
+        ? {
+            petId: attachedPet._id,
+            speciesId: attachedPet.speciesId,
+            nickname: attachedPet.nickname,
+            habitTitle: habit.title,
+            previousLongestStreak: habit.longestStreak ?? 0,
+            newLongestStreak: nextLongest,
+            unlockedMilestone: highestNewMilestone,
+          }
+        : null;
+
     return {
       completed: true,
       alreadyCompleted: false,
@@ -357,6 +427,8 @@ export const toggleToday = mutation({
       firstTimeUserMilestones,
       coinsEarned: totalCoinsEarned,
       xpEarned: HABIT_COMPLETION_XP,
+      evolvedPet,
+      grantedChestTier,
     };
   },
 });

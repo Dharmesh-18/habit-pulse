@@ -83,6 +83,20 @@ export default defineSchema({
     .index("by_habit", ["habitId"])
     .index("by_habit_milestone", ["habitId", "milestone"]),
 
+
+  // Companion Pets (Shop & Future Mystery Chests, 1-to-1 Habit Bonding)
+  userPets: defineTable({
+    userId: v.id("users"),
+    speciesId: v.string(), // e.g. "ignis-dragon", "solis-lion", "aura-fox", "aqua-turtle", "volt-owl"
+    nickname: v.optional(v.string()),
+    attachedHabitId: v.optional(v.id("habits")),
+    source: v.union(v.literal("shop"), v.literal("chest")),
+    acquiredAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_habit", ["attachedHabitId"]),
+
+
   // User Gamification Wallet (Spendable Coins, Monotonic XP & Purchased Item Keys)
   userWallets: defineTable({
     userId: v.id("users"),
@@ -195,4 +209,44 @@ export default defineSchema({
   })
     .index("by_challenge_date", ["challengeId", "date"])
     .index("by_challenge_user_date", ["challengeId", "userId", "date"]),
+
+
+
+  // Mystery Chests Vault (Bronze, Silver, Gold, Diamond, Platinum)
+  userChests: defineTable({
+    userId: v.id("users"),
+    tier: v.union(
+      v.literal("bronze"),
+      v.literal("silver"),
+      v.literal("gold"),
+      v.literal("diamond"),
+      v.literal("platinum"),
+    ),
+    sourceType: v.union(
+      v.literal("milestone"),
+      v.literal("challenge"),
+      v.literal("event"),
+    ),
+    sourceRefId: v.string(), // Idempotency key e.g. "milestone:habitId:14" or "challenge:challengeId"
+    sourceLabel: v.string(), // e.g. "14-Day Streak: Drink Water" or "7-Day Duo Challenge"
+    status: v.union(v.literal("unopened"), v.literal("opened")),
+    rewards: v.optional(
+      v.array(
+        v.object({
+          type: v.string(), // "coins" | "pet" (extensible to "shield" | "xp" | "theme")
+          rarity: v.string(), // "Common" | "Rare" | "Epic" | "Mythic"
+          coins: v.optional(v.number()),
+          petSpeciesId: v.optional(v.string()),
+          label: v.string(),
+        }),
+      ),
+    ),
+    grantedAt: v.number(),
+    openedAt: v.optional(v.number()),
+  })
+    .index("by_user_status", ["userId", "status"])
+    .index("by_user_source", ["userId", "sourceRefId"]),
+
+
+
 });

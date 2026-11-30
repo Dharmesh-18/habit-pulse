@@ -14,6 +14,9 @@ import {
 import { internal } from "../_generated/api";
 import { assertRateLimit } from "../common/rateLimiter";
 
+import { grantMysteryChest } from "../chests/index";
+import { getChestTierForChallenge } from "../../src/lib/chests";
+
 const ALLOWED_DURATIONS = [7, 14, 21, 30];
 const DAILY_CHECKIN_COINS = 5;
 const DAILY_CHECKIN_XP = 10;
@@ -86,7 +89,9 @@ export const listMyChallenges = query({
 
         const allLogs = await ctx.db
           .query("challengeLogs")
-          .withIndex("by_challenge_date", (q) => q.eq("challengeId", challenge._id))
+          .withIndex("by_challenge_date", (q) =>
+            q.eq("challengeId", challenge._id),
+          )
           .collect();
 
         const todayLogs = allLogs.filter((l) => l.date === args.todayDate);
@@ -105,7 +110,8 @@ export const listMyChallenges = query({
 
         const allCompletedDates = Object.entries(logsCountByDate)
           .filter(
-            ([, count]) => participants.length > 0 && count >= participants.length
+            ([, count]) =>
+              participants.length > 0 && count >= participants.length,
           )
           .map(([date]) => date);
 
@@ -134,14 +140,14 @@ export const listMyChallenges = query({
               role: p.role,
               checkedInToday,
             };
-          })
+          }),
         );
 
         const dayNumber =
           challenge.startDate && args.todayDate >= challenge.startDate
             ? Math.min(
                 challenge.durationDays,
-                diffDaysInclusive(challenge.startDate, args.todayDate)
+                diffDaysInclusive(challenge.startDate, args.todayDate),
               )
             : 0;
 
@@ -158,10 +164,12 @@ export const listMyChallenges = query({
           allCheckedInToday:
             participants.length > 0 && todayLogs.length >= participants.length,
         };
-      })
+      }),
     );
 
-    const valid = enriched.filter((c): c is NonNullable<typeof c> => c !== null);
+    const valid = enriched.filter(
+      (c): c is NonNullable<typeof c> => c !== null,
+    );
 
     const rank: Record<string, number> = {
       active: 0,
@@ -172,7 +180,8 @@ export const listMyChallenges = query({
     };
 
     return valid.sort((a, b) => {
-      const rDiff = (rank[a.effectiveStatus] ?? 9) - (rank[b.effectiveStatus] ?? 9);
+      const rDiff =
+        (rank[a.effectiveStatus] ?? 9) - (rank[b.effectiveStatus] ?? 9);
       if (rDiff !== 0) return rDiff;
       return b.createdAt - a.createdAt;
     });
@@ -209,7 +218,7 @@ export const getByInviteCode = query({
           externalAvatarUrl: u?.externalAvatarUrl,
           role: p.role,
         };
-      })
+      }),
     );
 
     const isExpired =
@@ -248,7 +257,9 @@ export const createChallenge = mutation({
     const trimmedTitle = args.title.trim();
 
     if (trimmedTitle.length < 2 || trimmedTitle.length > 60) {
-      throw new ConvexError("Challenge title must be between 2 and 60 characters.");
+      throw new ConvexError(
+        "Challenge title must be between 2 and 60 characters.",
+      );
     }
     if (!ALLOWED_DURATIONS.includes(args.durationDays)) {
       throw new ConvexError("Select a valid duration: 7, 14, 21, or 30 days.");
@@ -337,14 +348,18 @@ export const joinChallengeByCode = mutation({
       throw new ConvexError("This invite link has expired (24h limit).");
     }
 
-    if (challenge.status === "expired" || challenge.status === "failed" || challenge.status === "completed") {
+    if (
+      challenge.status === "expired" ||
+      challenge.status === "failed" ||
+      challenge.status === "completed"
+    ) {
       throw new ConvexError(`This challenge is already ${challenge.status}.`);
     }
 
     const existingMember = await ctx.db
       .query("challengeParticipants")
       .withIndex("by_challenge_user", (q) =>
-        q.eq("challengeId", challenge._id).eq("userId", user.userId)
+        q.eq("challengeId", challenge._id).eq("userId", user.userId),
       )
       .first();
 
@@ -416,14 +431,18 @@ export const checkInChallenge = mutation({
     if (!challenge) {
       throw new ConvexError("Challenge not found.");
     }
-    if (challenge.status !== "active" || !challenge.startDate || !challenge.endDate) {
+    if (
+      challenge.status !== "active" ||
+      !challenge.startDate ||
+      !challenge.endDate
+    ) {
       throw new ConvexError("This challenge is not active.");
     }
 
     const membership = await ctx.db
       .query("challengeParticipants")
       .withIndex("by_challenge_user", (q) =>
-        q.eq("challengeId", challenge._id).eq("userId", user.userId)
+        q.eq("challengeId", challenge._id).eq("userId", user.userId),
       )
       .first();
 
@@ -438,11 +457,14 @@ export const checkInChallenge = mutation({
 
     // 1. Strict Streak Audit: Verify yesterday was completed by ALL participants
     const yesterdayDate = addDaysToDateStr(args.todayDate, -1);
-    if (yesterdayDate >= challenge.startDate && yesterdayDate <= challenge.endDate) {
+    if (
+      yesterdayDate >= challenge.startDate &&
+      yesterdayDate <= challenge.endDate
+    ) {
       const yesterdayLogs = await ctx.db
         .query("challengeLogs")
         .withIndex("by_challenge_date", (q) =>
-          q.eq("challengeId", challenge._id).eq("date", yesterdayDate)
+          q.eq("challengeId", challenge._id).eq("date", yesterdayDate),
         )
         .collect();
 
@@ -452,7 +474,7 @@ export const checkInChallenge = mutation({
           failedReason: `Missed check-in on ${yesterdayDate}`,
         });
         throw new ConvexError(
-          "Challenge streak broken! Yesterday was missed by at least one member."
+          "Challenge streak broken! Yesterday was missed by at least one member.",
         );
       }
     }
@@ -464,7 +486,7 @@ export const checkInChallenge = mutation({
         q
           .eq("challengeId", challenge._id)
           .eq("userId", user.userId)
-          .eq("date", args.todayDate)
+          .eq("date", args.todayDate),
       )
       .first();
 
@@ -516,7 +538,7 @@ export const checkInChallenge = mutation({
     const todayLogs = await ctx.db
       .query("challengeLogs")
       .withIndex("by_challenge_date", (q) =>
-        q.eq("challengeId", challenge._id).eq("date", args.todayDate)
+        q.eq("challengeId", challenge._id).eq("date", args.todayDate),
       )
       .collect();
 
@@ -528,7 +550,7 @@ export const checkInChallenge = mutation({
     if (isFinalDay && allCompletedToday) {
       jackpotAwarded = rollJackpotCoins(
         challenge.durationDays,
-        challenge.mode as ChallengeMode
+        challenge.mode as ChallengeMode,
       );
 
       await ctx.db.patch(challenge._id, {
@@ -544,6 +566,17 @@ export const checkInChallenge = mutation({
             challengeTitle: challenge.title,
             rewardType: challenge.rewardType,
             rewardValue: jackpotAwarded,
+          });
+          const chestTier = getChestTierForChallenge(
+            challenge.durationDays,
+            challenge.mode as ChallengeMode,
+          );
+          await grantMysteryChest(ctx, {
+            userId: p.userId,
+            tier: chestTier,
+            sourceType: "challenge",
+            sourceRefId: `challenge:${challenge._id}`,
+            sourceLabel: `${challenge.durationDays}d ${challenge.mode.toUpperCase()}: ${challenge.title}`,
           });
           await ctx.db.patch(p._id, { rewardClaimed: true });
         }
@@ -576,7 +609,7 @@ export const leaveOrCancelChallenge = mutation({
     const membership = await ctx.db
       .query("challengeParticipants")
       .withIndex("by_challenge_user", (q) =>
-        q.eq("challengeId", challenge._id).eq("userId", user.userId)
+        q.eq("challengeId", challenge._id).eq("userId", user.userId),
       )
       .first();
 
@@ -594,7 +627,10 @@ export const leaveOrCancelChallenge = mutation({
       await ctx.db.patch(challenge._id, { status: "expired" });
     } else if (challenge.status === "active") {
       // Solo has 0 remaining; Duo has 1 remaining (cannot continue solo)
-      if (remaining.length === 0 || (challenge.mode === "duo" && remaining.length < 2)) {
+      if (
+        remaining.length === 0 ||
+        (challenge.mode === "duo" && remaining.length < 2)
+      ) {
         await ctx.db.patch(challenge._id, {
           status: "failed",
           failedReason: `${user.name} quit the challenge`,
@@ -652,7 +688,7 @@ export const internalAuditChallenges = internalMutation({
         const logs = await ctx.db
           .query("challengeLogs")
           .withIndex("by_challenge_date", (q) =>
-            q.eq("challengeId", c._id).eq("date", twoDaysAgoUtc)
+            q.eq("challengeId", c._id).eq("date", twoDaysAgoUtc),
           )
           .collect();
 
@@ -691,7 +727,9 @@ export const nudgeChallengeMembers = mutation({
       throw new ConvexError("Solo challenges have no teammates to nudge.");
     }
     if (challenge.status !== "active" || !challenge.startDate) {
-      throw new ConvexError("You can only nudge members in an active challenge.");
+      throw new ConvexError(
+        "You can only nudge members in an active challenge.",
+      );
     }
 
     const participants = await ctx.db

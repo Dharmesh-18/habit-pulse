@@ -17,14 +17,14 @@ export interface FeatureAnnouncement {
 }
 
 export const LATEST_ANNOUNCEMENT: FeatureAnnouncement = {
-  id: "2026-11-25-challenge-arena-v1",
+  id: "2026-11-25-pets-chests-v1",
   badge: "NEW",
-  title: "Challenge Arena!",
+  title: "Pets and Chests!",
   description:
-    "Start a challenge SOLO, Group or Clan, Win Jackpots!",
+    "Unlock Chests on milestones. Adopt pets, maintain stream & watch them grow! ",
   action: {
-    label: "Start Challenge!",
-    targetView: "challenges",
+    label: "Get Your Pet!",
+    targetView: "shop",
   },
   isActive: true,
 };

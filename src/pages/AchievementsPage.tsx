@@ -1,15 +1,20 @@
 // src/pages/AchievementsPage.tsx
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { Award, Flame, Trophy } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import { getTodayKey } from "../lib/utils";
 import { NeuCard } from "../components/ui/NeuCard";
-import { HabitAchievementRow } from "../components/achievements/HabitAchievementRow";
+import {
+  HabitAchievementRow,
+  type HabitAchievementItem,
+  type AttachedAchievementPet,
+} from "../components/achievements/HabitAchievementRow";
 import {
   AchievementShareModal,
   type SelectedAchievement,
 } from "../components/achievements/AchievementShareModal";
+import { PetBondModal } from "../components/pets/PetBondModal";
 
 interface AchievementsPageProps {
   sessionToken: string;
@@ -22,11 +27,17 @@ export const AchievementsPage: React.FC<AchievementsPageProps> = ({
   const hasSyncedRef = useRef(false);
   const [selectedBadge, setSelectedBadge] =
     useState<SelectedAchievement | null>(null);
+  const [bondingTarget, setBondingTarget] = useState<{
+    item: HabitAchievementItem;
+    currentPetId?: string;
+  } | null>(null);
 
   const overview = useQuery(api.achievements.index.listOverview, {
     sessionToken,
     todayDate: todayKey,
   });
+
+  const myPets = useQuery(api.pets.index.listMyPets, { sessionToken });
 
   const syncLegacy = useMutation(api.achievements.index.syncLegacyAchievements);
 
@@ -36,6 +47,20 @@ export const AchievementsPage: React.FC<AchievementsPageProps> = ({
     hasSyncedRef.current = true;
     syncLegacy({ sessionToken, todayDate: todayKey }).catch(() => {});
   }, [sessionToken, todayKey, syncLegacy]);
+
+  const petByHabitId = useMemo(() => {
+    const map = new Map<string, AttachedAchievementPet>();
+    for (const pet of myPets ?? []) {
+      if (pet.attachedHabitId) {
+        map.set(pet.attachedHabitId, {
+          _id: pet._id,
+          speciesId: pet.speciesId,
+          nickname: pet.nickname,
+        });
+      }
+    }
+    return map;
+  }, [myPets]);
 
   const habits = overview?.habits ?? [];
   const milestones = overview?.milestones ?? [];
@@ -62,7 +87,8 @@ export const AchievementsPage: React.FC<AchievementsPageProps> = ({
               Streak Achievements
             </h1>
             <p className="text-xs text-neu-muted mt-0.5">
-              Tap any unlocked medallion to generate and share your streak card.
+              Tap any unlocked medallion to share, or bond a companion pet to
+              evolve it across milestones.
             </p>
           </div>
         </div>
@@ -115,21 +141,31 @@ export const AchievementsPage: React.FC<AchievementsPageProps> = ({
         </NeuCard>
       ) : (
         <div className="flex flex-col gap-4">
-          {habits.map((item) => (
-            <HabitAchievementRow
-              key={item.habitId}
-              item={item}
-              milestones={milestones}
-              onSelectBadge={(milestone, unlockedAt) =>
-                setSelectedBadge({
-                  habitTitle: item.title,
-                  category: item.category,
-                  milestone,
-                  unlockedAt,
-                })
-              }
-            />
-          ))}
+          {habits.map((item) => {
+            const attachedPet = petByHabitId.get(item.habitId) ?? null;
+            return (
+              <HabitAchievementRow
+                key={item.habitId}
+                item={item}
+                milestones={milestones}
+                attachedPet={attachedPet}
+                onOpenBondModal={() =>
+                  setBondingTarget({
+                    item,
+                    currentPetId: attachedPet?._id,
+                  })
+                }
+                onSelectBadge={(milestone, unlockedAt) =>
+                  setSelectedBadge({
+                    habitTitle: item.title,
+                    category: item.category,
+                    milestone,
+                    unlockedAt,
+                  })
+                }
+              />
+            );
+          })}
         </div>
       )}
 
@@ -137,6 +173,18 @@ export const AchievementsPage: React.FC<AchievementsPageProps> = ({
         achievement={selectedBadge}
         onClose={() => setSelectedBadge(null)}
       />
+
+      {bondingTarget && (
+        <PetBondModal
+          isOpen={Boolean(bondingTarget)}
+          onClose={() => setBondingTarget(null)}
+          sessionToken={sessionToken}
+          habitId={bondingTarget.item.habitId}
+          habitTitle={bondingTarget.item.title}
+          habitLongestStreak={bondingTarget.item.longestStreak}
+          currentPetId={bondingTarget.currentPetId}
+        />
+      )}
     </div>
   );
 };

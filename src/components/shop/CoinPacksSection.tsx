@@ -1,7 +1,7 @@
 // src/components/shop/CoinPacksSection.tsx
 import React, { useState } from "react";
 import { useAction, useQuery } from "convex/react";
-import { Coins, Sparkles, ShieldCheck } from "lucide-react";
+import { Coins, ShieldCheck } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import { NeuCard } from "../ui/NeuCard";
 import { NeuButton } from "../ui/NeuButton";
@@ -99,11 +99,11 @@ export const CoinPacksSection: React.FC<CoinPacksSectionProps> = ({
   if (!packages || packages.length === 0) return null;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 py-4">
       <div className="flex items-center justify-between px-1">
         <span className="text-xs font-extrabold uppercase tracking-wider text-neu-muted flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-          <span>Top Up Coins</span>
+          <Coins className="w-4.5 h-4.5 text-amber-500" />
+          <h3 className="text-sm font-extrabold uppercase tracking-wider text-neu-dark">Top Up Coins</h3>
         </span>
         <span className="text-[11px] font-semibold text-neu-muted flex items-center gap-1">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />

@@ -18,8 +18,14 @@ import { getThemesUnlockedAtMilestone } from "../lib/themes";
 import { Info } from "lucide-react";
 import { FeatureTourModal } from "../components/tour/FeatureTourModal";
 import { ChallengeSection } from "../components/challenges/ChallengeSection";
+import { PetBondModal } from "../components/pets/PetBondModal";
+import {
+  PetEvolutionModal,
+  type EvolvedPetEvent,
+} from "../components/pets/PetEvolutionModal";
 
 const TOUR_STORAGE_KEY = "habit_pulse_tour_seen_v1";
+
 interface DashboardPageProps {
   sessionToken: string;
 }
@@ -37,6 +43,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     dayBeforeYesterdayDate: string;
   } | null>(null);
   const [isFreezing, setIsFreezing] = useState(false);
+
+  const [bondingHabit, setBondingHabit] = useState<HabitItem | null>(null);
+  const [evolutionEvent, setEvolutionEvent] = useState<EvolvedPetEvent | null>(
+    null,
+  );
 
   const [isTourOpen, setIsTourOpen] = useState(false);
 
@@ -115,6 +126,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         date,
       });
       soundFX.checkHabit();
+
+      // Trigger Companion Pet Evolution Reveal Modal if bonded pet evolved!
+      if (result?.evolvedPet) {
+        setEvolutionEvent(result.evolvedPet);
+      }
+
+      if (result?.grantedChestTier) {
+        const tierLabel =
+          result.grantedChestTier.charAt(0).toUpperCase() +
+          result.grantedChestTier.slice(1);
+        toast.success(
+          `🎁 Mystery ${tierLabel} Chest earned! Tap the gift icon in the header or visit Shop to unbox.`,
+        );
+      }
 
       const unlocked = result?.newlyUnlockedMilestones ?? [];
       const firstTimeGlobal = result?.firstTimeUserMilestones ?? [];
@@ -265,6 +290,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               habits={habits as unknown as HabitItem[]}
               onToggleDate={handleToggleDate}
               onFreezeDate={handleOpenFreezeModal}
+              onOpenPetModal={(habit) => setBondingHabit(habit)}
               onUpdate={handleUpdateHabit}
               onDelete={handleDeleteHabit}
             />
@@ -284,6 +310,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         isLoading={isFreezing}
         onConfirm={handleConfirmFreeze}
         onCancel={() => setFreezeTarget(null)}
+      />
+
+      {/* Companion Pet Bonding Modal */}
+      {bondingHabit && (
+        <PetBondModal
+          isOpen={Boolean(bondingHabit)}
+          onClose={() => setBondingHabit(null)}
+          sessionToken={sessionToken}
+          habitId={bondingHabit._id}
+          habitTitle={bondingHabit.title}
+          habitLongestStreak={bondingHabit.longestStreak ?? 0}
+          currentPetId={bondingHabit.attachedPet?._id}
+        />
+      )}
+
+      {/* Companion Pet Milestone Evolution Reveal Modal */}
+      <PetEvolutionModal
+        event={evolutionEvent}
+        onClose={() => setEvolutionEvent(null)}
       />
 
       <FeatureTourModal isOpen={isTourOpen} onClose={handleCloseTour} />
