@@ -1,5 +1,5 @@
 // convex/jobs/reminders.ts
-import { internalAction, internalQuery } from "../_generated/server";
+import { internalAction, internalQuery, internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { v } from "convex/values";
 import { getReminderMessage } from "../notifications/copy";
@@ -125,7 +125,7 @@ export const sendHabitReminder = internalAction({
     const nextTimestamp = baseTime + ONE_DAY_MS;
     const tomorrowDateKey = getNextDateKey(args.todayDate);
 
-    await ctx.scheduler.runAt(
+    const nextJobId = await ctx.scheduler.runAt(
       nextTimestamp,
       internal.jobs.reminders.sendHabitReminder,
       {
@@ -137,8 +137,34 @@ export const sendHabitReminder = internalAction({
       },
     );
 
+    await ctx.runMutation(internal.jobs.reminders.saveNextReminderJobId, {
+      habitId: args.habitId,
+      reminderJobId: nextJobId,
+    });
+
     console.log(
       `[ReminderChain] Scheduled next reminder for "${status.title}" on ${tomorrowDateKey} at ${status.reminderTime}`,
     );
+  },
+});
+
+
+export const saveNextReminderJobId = internalMutation({
+  args: {
+    habitId: v.id("habits"),
+    reminderJobId: v.id("_scheduled_functions"),
+  },
+  handler: async (ctx, args) => {
+    const habit = await ctx.db.get(args.habitId);
+    if (!habit || habit.isArchived) {
+      // Habit was deleted/archived while action was in-flight; cancel immediately
+      try {
+        await ctx.scheduler.cancel(args.reminderJobId);
+      } catch {
+        // Ignore if already canceled
+      }
+      return;
+    }
+    await ctx.db.patch(args.habitId, { reminderJobId: args.reminderJobId });
   },
 });

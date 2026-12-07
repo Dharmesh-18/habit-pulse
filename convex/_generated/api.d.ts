@@ -20,6 +20,7 @@ import type * as chests_index from "../chests/index.js";
 import type * as common_auth from "../common/auth.js";
 import type * as common_rateLimiter from "../common/rateLimiter.js";
 import type * as cron from "../cron.js";
+import type * as habits_cleanup from "../habits/cleanup.js";
 import type * as habits_index from "../habits/index.js";
 import type * as http from "../http.js";
 import type * as jobs_reminders from "../jobs/reminders.js";
@@ -60,6 +61,7 @@ declare const fullApi: ApiFromModules<{
   "common/auth": typeof common_auth;
   "common/rateLimiter": typeof common_rateLimiter;
   cron: typeof cron;
+  "habits/cleanup": typeof habits_cleanup;
   "habits/index": typeof habits_index;
   http: typeof http;
   "jobs/reminders": typeof jobs_reminders;

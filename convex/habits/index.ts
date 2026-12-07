@@ -19,6 +19,13 @@ import {
   creditWalletActivity,
 } from "../shop/helpers";
 
+import {
+  CLEANUP_BATCH_LIMIT,
+  cancelHabitReminderJob,
+  isHabitInactive,
+  purgeHabitCascade,
+} from "./cleanup";
+
 // 1. QUERY: Get Habits with Last 30 Days Heatmap Logs
 export const listWithLogs = query({
   args: { sessionToken: v.string() },
@@ -165,14 +172,14 @@ export const create = mutation({
       },
     );
 
-    // 2. Scheduled Daily Reminder Email (if reminderTime is provided)
+    // 2. Scheduled Daily Reminder Email & Web Push (save jobId for instant cancel)
     if (args.reminderTime) {
       const { scheduledTimestamp, targetDateKey } = computeNextReminderSchedule(
         args.reminderTime,
         args.timezoneOffset ?? -330,
       );
 
-      await ctx.scheduler.runAt(
+      const jobId = await ctx.scheduler.runAt(
         scheduledTimestamp,
         internal.jobs.reminders.sendHabitReminder,
         {
@@ -183,6 +190,8 @@ export const create = mutation({
           expectedReminderTime: args.reminderTime,
         },
       );
+
+      await ctx.db.patch(habitId, { reminderJobId: jobId });
     }
 
     return habitId;
@@ -246,24 +255,33 @@ export const updateWithVersionCheck = mutation({
       updatedAt: Date.now(),
     });
 
-    // Reschedule only if reminderTime actually changed and is non-empty
-    if (isReminderChanged && normalizedReminderTime) {
-      const { scheduledTimestamp, targetDateKey } = computeNextReminderSchedule(
-        normalizedReminderTime,
-        args.timezoneOffset ?? -330,
-      );
+    // Cancel previous scheduled reminder job & reschedule if new reminderTime is set
+    if (isReminderChanged) {
+      await cancelHabitReminderJob(ctx, habit.reminderJobId);
 
-      await ctx.scheduler.runAt(
-        scheduledTimestamp,
-        internal.jobs.reminders.sendHabitReminder,
-        {
-          habitId: habit._id,
-          userEmail: user.email,
-          todayDate: targetDateKey,
+      if (normalizedReminderTime) {
+        const { scheduledTimestamp, targetDateKey } =
+          computeNextReminderSchedule(
+            normalizedReminderTime,
+            args.timezoneOffset ?? -330,
+          );
+
+        const jobId = await ctx.scheduler.runAt(
           scheduledTimestamp,
-          expectedReminderTime: normalizedReminderTime,
-        },
-      );
+          internal.jobs.reminders.sendHabitReminder,
+          {
+            habitId: habit._id,
+            userEmail: user.email,
+            todayDate: targetDateKey,
+            scheduledTimestamp,
+            expectedReminderTime: normalizedReminderTime,
+          },
+        );
+
+        await ctx.db.patch(habit._id, { reminderJobId: jobId });
+      } else {
+        await ctx.db.patch(habit._id, { reminderJobId: undefined });
+      }
     }
 
     return { success: true, newVersion: nextVersion };
@@ -434,18 +452,53 @@ export const toggleToday = mutation({
 });
 
 // 5. INTERNAL MUTATION: Used by background crons/workers only
-export const internalResetHabitFlags = internalMutation({
-  args: { habitId: v.id("habits") },
-  handler: async (ctx, args) => {
-    // Accessible only from cron or actions, NOT exposed to frontend api
+// 5. INTERNAL MUTATION: Daily 1:00 AM IST Purge for Soft-Deleted & >7d Inactive Habits
+export const internalCleanupHabits = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const allHabits = await ctx.db.query("habits").collect();
+
+    let purgedArchivedCount = 0;
+    let purgedInactiveCount = 0;
+    let hasMoreWork = false;
+
+    for (const habit of allHabits) {
+      if (purgedArchivedCount + purgedInactiveCount >= CLEANUP_BATCH_LIMIT) {
+        hasMoreWork = true;
+        break;
+      }
+
+      if (habit.isArchived) {
+        await purgeHabitCascade(ctx, habit);
+        purgedArchivedCount += 1;
+        continue;
+      }
+
+      const inactive = await isHabitInactive(ctx, habit, now);
+      if (inactive) {
+        await purgeHabitCascade(ctx, habit);
+        purgedInactiveCount += 1;
+      }
+    }
+
+    // Self-chain if more habits remain beyond batch limit
+    if (hasMoreWork) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.habits.index.internalCleanupHabits,
+        {},
+      );
+    }
+
     console.log(
-      ctx.auth.getUserIdentity() +
-        `[CRON RUN] Checking logs integrity for habit: ${args.habitId}`,
+      `[DailyHabitCleanup] Purged ${purgedArchivedCount} soft-deleted & ${purgedInactiveCount} inactive (>7d) habits.`,
     );
+
+    return { purgedArchivedCount, purgedInactiveCount, hasMoreWork };
   },
 });
 
-// Add this inside convex/habits/index.ts
 
 export const remove = mutation({
   args: {
@@ -460,9 +513,13 @@ export const remove = mutation({
       throw new ConvexError("Habit not found or unauthorized");
     }
 
-    // Soft delete so active list & dedup index remain clean
+    // Immediately cancel pending email/push reminder job
+    await cancelHabitReminderJob(ctx, habit.reminderJobId);
+
+    // Soft delete so active list & dedup index remain clean until 1:00 AM purge
     await ctx.db.patch(habit._id, {
       isArchived: true,
+      reminderJobId: undefined,
       updatedAt: Date.now(),
     });
 

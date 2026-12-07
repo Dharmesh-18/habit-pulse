@@ -32,6 +32,7 @@ export default defineSchema({
     normalizedTitle: v.string(), // for case-insensitive dedup check
     category: v.string(), // Health, Study, Work, etc.
     reminderTime: v.optional(v.string()), // "HH:mm" 24h
+    reminderJobId: v.optional(v.id("_scheduled_functions")), // Active scheduled reminder job handle
     customImageStorageId: v.optional(v.id("_storage")), // custom icon
     longestStreak: v.optional(v.number()), // Best streak achieved on this habit
     version: v.number(), // Optimistic Concurrency Control (OCC)
