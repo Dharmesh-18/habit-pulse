@@ -19,7 +19,7 @@ import type * as challenges_rewards from "../challenges/rewards.js";
 import type * as chests_index from "../chests/index.js";
 import type * as common_auth from "../common/auth.js";
 import type * as common_rateLimiter from "../common/rateLimiter.js";
-import type * as cron from "../cron.js";
+import type * as cron from "../crons.js";
 import type * as habits_cleanup from "../habits/cleanup.js";
 import type * as habits_index from "../habits/index.js";
 import type * as http from "../http.js";
