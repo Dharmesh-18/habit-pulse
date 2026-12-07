@@ -19,7 +19,7 @@ import type * as challenges_rewards from "../challenges/rewards.js";
 import type * as chests_index from "../chests/index.js";
 import type * as common_auth from "../common/auth.js";
 import type * as common_rateLimiter from "../common/rateLimiter.js";
-import type * as cron from "../crons.js";
+import type * as crons from "../crons.js";
 import type * as habits_cleanup from "../habits/cleanup.js";
 import type * as habits_index from "../habits/index.js";
 import type * as http from "../http.js";
@@ -60,7 +60,7 @@ declare const fullApi: ApiFromModules<{
   "chests/index": typeof chests_index;
   "common/auth": typeof common_auth;
   "common/rateLimiter": typeof common_rateLimiter;
-  cron: typeof cron;
+  crons: typeof crons;
   "habits/cleanup": typeof habits_cleanup;
   "habits/index": typeof habits_index;
   http: typeof http;
