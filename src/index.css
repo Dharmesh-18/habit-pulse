@@ -221,3 +221,16 @@ body {
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
+
+
+
+
+
+
+
+/* Override Netlify's inline style on injected badge iframe */
+iframe#nl-badge-frame,
+iframe[title="Powered by Netlify"] {
+  display: none !important;
+  pointer-events: none !important;
+}
